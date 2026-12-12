@@ -7,6 +7,7 @@ on:
     # pushes to the following branches
     branches:
       - master
+      - release/stream-reliability-diagnostics
   pull_request:
     # pull request where master is target
     branches:
