@@ -31,3 +31,10 @@
 The passing new tests are deterministic synthetic unit tests. They validate
 queue bounds, fairness, concurrent submission, stream removal, percentile
 calculation, and JSONL emission; they do not claim camera or model coverage.
+
+## CI gate
+
+`.github/workflows/ci.yml` contains a dedicated `streaming_reliability` CPU job
+using the locked `cpu` extra and test dependency group. It runs the focused
+streaming tests, `compileall`, and `git diff --check`; it does not enable model
+extras, CUDA, weights, datasets, or training.

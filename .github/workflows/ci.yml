@@ -823,6 +823,7 @@ jobs:
           disable_search: true
           use_oidc: true
           fail_ci_if_error: false
+
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4
@@ -839,6 +840,34 @@ jobs:
           name: test-results
           path: test-results.xml
           retention-days: 14
+
+  streaming_reliability:
+    name: Streaming reliability (CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-ci-python
+        with:
+          python-version: '3.12'
+      - name: Install locked CPU test dependencies
+        run: |
+          # Keep this gate independent from model/dataset extras. The CPU
+          # extra supplies torch without CUDA; no weights or datasets are
+          # downloaded by these tests.
+          uv sync --locked --no-default-groups --extra cpu --group test
+      - name: Run streaming reliability tests
+        run: |
+          uv run --no-sync python -m pytest -q \
+            tests/unit/engine/streaming/test_scheduling_diagnostics.py \
+            tests/unit/engine/streaming/test_capture.py \
+            tests/unit/engine/streaming/test_outputs.py \
+            tests/unit/engine/streaming/test_health_config.py \
+            tests/unit/engine/streaming/test_runtime.py
+      - name: Compile and validate patch
+        run: |
+          uv run --no-sync python -m compileall -q boxmot tests
+          git diff --check
   # test-gpu:
   #   runs-on: gpu-latest
   #   outputs:
