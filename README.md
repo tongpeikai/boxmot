@@ -50,6 +50,13 @@ tuning, research, and ReID workflows.
 - Optional native C++ tracker implementations selected with `--tracker-backend cpp`, with shared detection/output contracts and documented backend differences. They are also embeddable in standalone C++ projects through CMake (see [Native C++ Integration](docs/native/index.md) and [platform dependency installation](docs/native/index.md#install-dependencies)).
 - A structured Python API for embedding components and pipelines in applications.
 
+### Engineering additions in this fork
+
+This checkout also provides a [bounded fair stream scheduler](docs/architecture/streaming-reliability.md)
+and rolling diagnostics: per-camera backpressure, starvation protection, FPS,
+endpoint latency P50/P95/P99, drop/error/reconnect counters, and optional JSONL
+output, without changing tracker APIs.
+
 ## Installation
 
 Requires Python `3.10`–`3.13`.

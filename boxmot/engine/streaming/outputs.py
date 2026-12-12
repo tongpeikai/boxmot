@@ -12,6 +12,18 @@ from typing import Any
 from uuid import uuid4
 
 
+def _sync_directory(directory: Path) -> None:
+    """Persist directory metadata where the platform exposes directory fsync."""
+    directory_flag = getattr(os, "O_DIRECTORY", None)
+    if directory_flag is None:
+        return
+    descriptor = os.open(directory, os.O_RDONLY | directory_flag)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 class RotatingJsonl:
     """Create append-only segments; syncing precedes every durable event ack."""
 
@@ -25,11 +37,7 @@ class RotatingJsonl:
         directory.mkdir(parents=True, exist_ok=True)
         # Persist new session/camera directories before acknowledging contents.
         for parent in (directory, *directory.parents):
-            descriptor = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
+            _sync_directory(parent)
         self.path: Path | None = None
         self._handle: Any = None
         self._size = 0
@@ -59,11 +67,7 @@ class RotatingJsonl:
             self.path = self.directory / f"{self.kind}-{time.time_ns()}-{uuid4().hex[:8]}.jsonl.open"
             self._handle = self.path.open("xb")
             # Persist the directory entry as well as file contents before ack.
-            descriptor = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
+            _sync_directory(self.directory)
             self._size = 0
             self._opened = time.monotonic()
         self._handle.write(data)
@@ -91,11 +95,7 @@ class RotatingJsonl:
                 closed_path = self.path.with_suffix("")
                 self.path.rename(closed_path)
                 self.path = closed_path
-                descriptor = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(descriptor)
-                finally:
-                    os.close(descriptor)
+                _sync_directory(self.directory)
 
 
 class AttributeEventWriter:

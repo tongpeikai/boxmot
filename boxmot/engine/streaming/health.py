@@ -7,11 +7,13 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from boxmot.engine.streaming.diagnostics import StreamDiagnostics
+
 
 class StreamHealth:
     """Liveness follows supervision; readiness additionally requires fresh frames."""
 
-    def __init__(self, ready_timeout_s: float = 30) -> None:
+    def __init__(self, ready_timeout_s: float = 30, *, stream_id: str = "stream") -> None:
         self.ready_timeout_s = ready_timeout_s
         self.heartbeat = time.monotonic()
         self.last_frame = 0.0
@@ -27,6 +29,7 @@ class StreamHealth:
         self.oldest_batch_age_s = 0.0
         self.mean_frame_ms = 0.0
         self.processing_seconds = 0.0
+        self.diagnostics = StreamDiagnostics(stream_id)
         self.attribute_events = dict.fromkeys(("completed", "failed", "cancelled", "ineligible"), 0)
         self._queue_observed_at = 0.0
         self.ownership_lost: threading.Event | None = None
@@ -36,6 +39,7 @@ class StreamHealth:
         live = not self.stopping and now - self.heartbeat < max(60, self.ready_timeout_s)
         owned = self.owned and (self.ownership_lost is None or not self.ownership_lost.is_set())
         ready = live and owned and self.connected and now - self.last_frame < self.ready_timeout_s
+        diagnostics = self.diagnostics.snapshot()
         return {
             "live": live,
             "ready": ready,
@@ -50,6 +54,9 @@ class StreamHealth:
                 else self.oldest_batch_age_s
             ),
             "mean_frame_ms": self.mean_frame_ms,
+            "fps": diagnostics["fps"],
+            "latency_ms": diagnostics["latency_ms"],
+            "errors": diagnostics["errors"],
         }
 
     def observe_queue(self, metrics: dict[str, int | float]) -> None:
@@ -64,6 +71,14 @@ class StreamHealth:
         status = event.get("status")
         if isinstance(status, str) and status in self.attribute_events:
             self.attribute_events[status] += 1
+
+    def observe_frame(self, captured_at: float, finished_at: float, *, dropped: int = 0, error: bool = False) -> None:
+        """Record a completed frame without making health probes do any work."""
+        self.diagnostics.record(captured_at=captured_at, finished_at=finished_at, dropped=dropped, error=error)
+
+    def observe_reconnect(self) -> None:
+        self.reconnects += 1
+        self.diagnostics.reconnect()
 
     def metrics(self) -> bytes:
         """Render bounded Prometheus text with no frame, session, or URL labels.

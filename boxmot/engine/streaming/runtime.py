@@ -73,7 +73,7 @@ def run_stream(config: StreamConfig) -> None:
     if config.attributes_host is not None:
         attributes = replace(attributes, host=config.attributes_host)
     stop = threading.Event()
-    health = StreamHealth(config.ready_timeout_s)
+    health = StreamHealth(config.ready_timeout_s, stream_id=config.camera_id)
     timings: deque[dict[str, float]] = deque(maxlen=300)
     with termination(stop), ExitStack() as resources:
         server = HealthServer(health, config.health_port)
@@ -138,7 +138,8 @@ def run_stream(config: StreamConfig) -> None:
                         if stop.is_set():
                             break
                         health.connected = True
-                        health.dropped_frames += max(0, captured.index - previous_index - 1)
+                        skipped_frames = max(0, captured.index - previous_index - 1)
+                        health.dropped_frames += skipped_frames
                         previous_index = captured.index
                         sequence_id = f"{config.camera_id}:{enricher.run_id}"
                         frame = frame_from_bgr(
@@ -178,6 +179,11 @@ def run_stream(config: StreamConfig) -> None:
                             profiler.finish_sample(frame.sample_id, (time.monotonic() - started) * 1000)
                             timings.append(profiler.release_sample(frame.sample_id))
                         health.last_frame = time.monotonic()
+                        health.observe_frame(
+                            captured.captured_at,
+                            health.last_frame,
+                            dropped=skipped_frames,
+                        )
                         health.frames += 1
                         health.processing_seconds += time.monotonic() - started
                         health.mean_frame_ms = sum(row["overall"] for row in timings) / len(timings)
@@ -198,7 +204,7 @@ def run_stream(config: StreamConfig) -> None:
                                 )
                             last_maintenance = time.monotonic()
                 except CaptureDisconnected:
-                    health.reconnects += 1
+                    health.observe_reconnect()
                     LOGGER.warning(f"Camera {config.camera_id} disconnected; starting a new session after reconnect.")
                 finally:
                     health.connected = False
